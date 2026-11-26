@@ -469,7 +469,7 @@ function buildFacts(){
 }
 
 // ---------- filtros ----------
-const S = {tab: 'resumen', sinMay: false, sup: '', ven: '', canal: '', sub: '', est: '', seg: '', comunes: false,
+const S = {tab: 'resumen', sinMay: false, sup: '', ven: '', canal: '', sub: '', loc: '', est: '', seg: '', comunes: false,
            somDim: 'segmento', dist: 'DN', distDim: 'supven', distTarget: 'EMP:CMQ', sosSeg: 'CORE', cliSort: 'comp',
            pdaMinComp: 5, pdaMaxSom: 0.6, cliQ: '', cfgCenso: ''};
 function pdvMask(){
@@ -480,6 +480,7 @@ function pdvMask(){
     if (S.ven && p.ven !== S.ven) return;
     if (S.canal && p.canal !== S.canal) return;
     if (S.sub && p.sub !== S.sub) return;
+    if (S.loc && (p.loc || 'SIN LOCALIDAD') !== S.loc) return;
     if (S.est === 'ACTIVO' && p.est !== 'ACTIVO') return;
     ok[i] = 1;
   });
@@ -526,7 +527,11 @@ const DIMS = {
   canalsub: {lab: 'Canal › Subcanal', hier: [p => p.canal, p => p.sub], fld: ['canal', 'sub']},
   canal: {lab: 'Canal', fn: p => p.canal, orden: CANALES, fld: ['canal']},
   sub: {lab: 'Subcanal', fn: p => p.sub, fld: ['sub']},
+  loc: {lab: 'Localidad', fn: p => p.loc || 'SIN LOCALIDAD', fld: ['loc']},
+  locven: {lab: 'Localidad › Promotor', hier: [p => p.loc || 'SIN LOCALIDAD', p => p.ven], fld: ['loc', 'ven']},
 };
+// localidades ordenadas por cantidad de PDV
+function locsOrden(){ const c = {}; P.forEach(p => { const l = p.loc || 'SIN LOCALIDAD'; c[l] = (c[l] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a] || (a < b ? -1 : 1)); }
 function totalAll(cid, ok){
   const t = {tot: 0, CMQ: 0, CCU: 0, OTROS: 0}, f = F[cid];
   for (let i = 0; i < f.n; i++){
@@ -714,6 +719,7 @@ function renderFilters(){
     <div class="f"><label>Promotor</label><select id="fVen">${opts(vens, S.ven, 'Todos')}</select></div>
     <div class="f"><label>Canal</label><select id="fCanal">${opts(CANALES.filter(c => P.some(p => p.canal === c)), S.canal, 'Todos')}</select></div>
     <div class="f"><label>Subcanal</label><select id="fSub">${opts(subs, S.sub, 'Todos')}</select></div>
+    <div class="f"><label>Localidad</label><select id="fLoc">${opts(locsOrden(), S.loc, 'Todas')}</select></div>
     <div class="f"><label>Segmento (mercado)</label><select id="fSeg">${opts(SEGMENTOS, S.seg, 'Total cerveza')}</select></div>
     <div class="f"><label>Clientes</label><select id="fEst"><option value="">Todos</option><option value="ACTIVO" ${S.est === 'ACTIVO' ? 'selected' : ''}>Solo activos hoy</option></select></div>
     <label class="chk" title="Saca del análisis a los PDV del canal mayorista"><input type="checkbox" id="fMay" ${S.sinMay ? 'checked' : ''}> Sin mayoristas</label>
@@ -724,10 +730,11 @@ function renderFilters(){
   $('#fVen').onchange = e => { S.ven = e.target.value; render(); };
   $('#fCanal').onchange = e => { S.canal = e.target.value; S.sub = ''; render(); };
   $('#fSub').onchange = e => { S.sub = e.target.value; render(); };
+  $('#fLoc').onchange = e => { S.loc = e.target.value; render(); };
   $('#fSeg').onchange = e => { S.seg = e.target.value; render(); };
   $('#fEst').onchange = e => { S.est = e.target.value; render(); };
   $('#fCom').onchange = e => { S.comunes = e.target.checked; render(); };
-  $('#fClr').onclick = () => { Object.assign(S, {sinMay: false, sup: '', ven: '', canal: '', sub: '', seg: '', est: '', comunes: false}); render(); };
+  $('#fClr').onclick = () => { Object.assign(S, {sinMay: false, sup: '', ven: '', canal: '', sub: '', loc: '', seg: '', est: '', comunes: false}); render(); };
 }
 function avisoUniverso(){
   const notas = [];
@@ -874,9 +881,9 @@ function drill(spec){
     {lab: 'HL ' + ACT, fn: r => fHL(r.d[ACT].tot ?? r.d[ACT]), sv: r => r.d[ACT].tot ?? r.d[ACT]},
     ...cols3(opts.lab || 'Share', (r, c) => denom(r, c), fP, {goodUp: r => !opts.dot || empOf(r.k) === 'CMQ'})], rows,
     {groups: [['', 2], [opts.grp || 'Share (%)', 3], ['Variación (pp)', 2]]});
-  if (['sup', 'ven', 'canal', 'sub'].includes(dim)){
-    const ok = base.map((v, i) => v && P[i][dim] === val ? 1 : 0);
-    const nom = {sup: 'Supervisor', ven: 'Promotor', canal: 'Canal', sub: 'Subcanal'}[dim];
+  if (['sup', 'ven', 'canal', 'sub', 'loc'].includes(dim)){
+    const ok = base.map((v, i) => v && (dim === 'loc' ? (P[i].loc || 'SIN LOCALIDAD') : P[i][dim]) === val ? 1 : 0);
+    const nom = {sup: 'Supervisor', ven: 'Promotor', canal: 'Canal', sub: 'Subcanal', loc: 'Localidad'}[dim];
     titulo = `${nom}: ${val}`;
     const TT = Object.fromEntries(CIDS.map(c => [c, totalAll(c, ok)]));
     const sA = Object.fromEntries(CIDS.map(c => [c, aggregate(c, ok, (p, m) => m.segmento)]));
@@ -995,7 +1002,7 @@ function rDist(){
     ...cols3(met, (r, c) => r.d[c][met], fP, {goodUp: r => r.emp === 'CMQ'})], filas2,
     {groups: [['', 2], [metLab + ' (%)', 3], ['Variación (pp)', 2]]});
   // 2) por supervisor/promotor/canal/subcanal (target elegible)
-  const dims = {supven: 'Supervisor › Promotor', sup: 'Supervisor', ven: 'Promotor', canalsub: 'Canal › Subcanal', canal: 'Canal', sub: 'Subcanal'};
+  const dims = {supven: 'Supervisor › Promotor', sup: 'Supervisor', ven: 'Promotor', canalsub: 'Canal › Subcanal', canal: 'Canal', sub: 'Subcanal', loc: 'Localidad', locven: 'Localidad › Promotor'};
   if (!dims[S.distDim]) S.distDim = 'supven';
   const dd = DIMS[S.distDim];
   const gfn = dd.hier ? (p => dd.hier[0](p) + '||' + dd.hier[1](p)) : dd.fn;
@@ -1119,6 +1126,9 @@ function pdaUniverso(ok){
   const porSup = {};
   lista.forEach(r => { const s = P[r.i].sup; const o = porSup[s] = porSup[s] || {k: s, n: 0, comp: 0, Conquistar: 0, Recuperar: 0, Distribuir: 0}; o.n++; o.comp += r.comp; r.tipos.forEach(t => o[t]++); });
   const supRows = Object.values(porSup).sort((a, b) => b.comp - a.comp);
+  const porLoc = {};
+  lista.forEach(r => { const s = P[r.i].loc || 'SIN LOCALIDAD'; const o = porLoc[s] = porLoc[s] || {k: s, n: 0, comp: 0, Conquistar: 0, Recuperar: 0, Distribuir: 0}; o.n++; o.comp += r.comp; r.tipos.forEach(t => o[t]++); });
+  const locRows = Object.values(porLoc).sort((a, b) => b.comp - a.comp);
   const badge = t => `<span class="pill" style="${t === 'Recuperar' ? 'background:var(--warnbg);color:var(--warnink)' : t === 'Conquistar' ? 'background:var(--sel);color:var(--brand2)' : ''}">${t}</span>`;
   const rows = lista.map(r => ({...r, _click: r.i, _cls: 'click'}));
   setTimeout(() => {
@@ -1137,10 +1147,14 @@ function pdaUniverso(ok){
     ${table('tPdaSup', [{lab: 'Supervisor', l: true, fn: r => esc(r.k), sv: r => r.k}, {lab: 'PDV en el PDA', fn: r => fHL(r.n), sv: r => r.n},
       {lab: 'Conquistar', fn: r => fHL(r.Conquistar), sv: r => r.Conquistar}, {lab: 'Recuperar', fn: r => fHL(r.Recuperar), sv: r => r.Recuperar},
       {lab: 'Distribuir', fn: r => fHL(r.Distribuir), sv: r => r.Distribuir}, {lab: 'HL competencia', fn: r => fHL(r.comp), sv: r => r.comp}], supRows)}
+    <h3 style="font-size:15px;margin:16px 0 8px">Por localidad</h3>
+    ${table('tPdaLoc', [{lab: 'Localidad', l: true, fn: r => esc(r.k), sv: r => r.k}, {lab: 'PDV en el PDA', fn: r => fHL(r.n), sv: r => r.n},
+      {lab: 'Conquistar', fn: r => fHL(r.Conquistar), sv: r => r.Conquistar}, {lab: 'Recuperar', fn: r => fHL(r.Recuperar), sv: r => r.Recuperar},
+      {lab: 'Distribuir', fn: r => fHL(r.Distribuir), sv: r => r.Distribuir}, {lab: 'HL competencia', fn: r => fHL(r.comp), sv: r => r.comp}], locRows)}
     <h3 style="font-size:15px;margin:16px 0 8px">Clientes del universo</h3>
     ${table('tPdaCli', [{lab: 'Cliente', l: true, w: 180, fn: r => esc(P[r.i].rs) + `<br><span class="muted" style="font-size:11px">${P[r.i].id}</span>`, sv: r => P[r.i].rs},
       {lab: 'Supervisor', l: true, w: 100, fn: r => esc(P[r.i].sup), sv: r => P[r.i].sup}, {lab: 'Promotor', l: true, w: 132, fn: r => esc(P[r.i].ven), sv: r => P[r.i].ven},
-      {lab: 'Subcanal', l: true, w: 118, fn: r => esc(P[r.i].sub), sv: r => P[r.i].sub},
+      {lab: 'Subcanal<br>Localidad', l: true, w: 118, fn: r => esc(P[r.i].sub) + `<br><span class="muted" style="font-size:11px">${esc(P[r.i].loc || '')}</span>`, sv: r => P[r.i].sub},
       {lab: 'HL<br>mercado', bl: true, fn: r => fHL(r.tot), sv: r => r.tot}, {lab: 'HL<br>compet.', fn: r => `<b>${fHL(r.comp)}</b>`, sv: r => r.comp},
       {lab: 'SOM<br>' + ACT, fn: r => fP(r.som), sv: r => r.som}, {lab: 'Δ vs<br>' + CA, fn: r => fPP(r.dCA), sv: r => r.dCA ?? -9},
       {lab: 'Motivo', l: true, bl: true, w: 115, fn: r => r.tipos.map(badge).join(' '), sv: r => r.tipos.join()},
@@ -1449,6 +1463,12 @@ function seguimientoPlan(p){
       o.n++; o.hlCenso += r.hlCenso || 0; o.hlBase += r.hlBase || 0; o.hlProm += r.hlProm || 0; if (r.tend) o[r.tend]++; if (r.compro) o.compraron++;
     });
     res.porSup = Object.values(porSup).sort((a, b) => b.hlBase - a.hlBase);
+    const porLoc = {};
+    filas.forEach(r => {
+      const k = r.pp ? (r.pp.loc || 'SIN LOCALIDAD') : 'SIN LOCALIDAD', o = porLoc[k] = porLoc[k] || {k, n: 0, hlCenso: 0, hlBase: 0, hlProm: 0, Creció: 0, Igual: 0, Cayó: 0, 'Sin venta': 0, compraron: 0};
+      o.n++; o.hlCenso += r.hlCenso || 0; o.hlBase += r.hlBase || 0; o.hlProm += r.hlProm || 0; if (r.tend) o[r.tend]++; if (r.compro) o.compraron++;
+    });
+    res.porLoc = Object.values(porLoc).sort((a, b) => b.hlBase - a.hlBase);
     res.foco = filas.filter(r => r.tend && r.tend !== 'Creció').sort((a, b) => (b.comp0 || 0) - (a.comp0 || 0)).slice(0, 20);
   }
   if (cierre){
@@ -1486,6 +1506,7 @@ function verClientesPlan(pid){
   const s = seguimientoPlan(p);
   let filas = s.filas;
   if (st.sup) filas = filas.filter(r => r.pp && r.pp.sup === st.sup);
+  if (st.loc) filas = filas.filter(r => r.pp && (r.pp.loc || 'SIN LOCALIDAD') === st.loc);
   if (st.solo === 'sinobj') filas = filas.filter(r => r.tenia === false);
   if (st.solo === 'nocompro') filas = filas.filter(r => !r.compro);
   if (st.solo === 'compro') filas = filas.filter(r => r.compro);
@@ -1493,6 +1514,7 @@ function verClientesPlan(pid){
   if (st.solo === 'crecio') filas = filas.filter(r => r.tend === 'Creció');
   if (st.solo === 'pend') filas = filas.filter(r => !r.e.e || r.e.e === 'Pendiente');
   const supsP = [...new Set(s.filas.map(r => r.pp && r.pp.sup).filter(Boolean))].sort();
+  const locsP = [...new Set(s.filas.map(r => r.pp && (r.pp.loc || 'SIN LOCALIDAD')).filter(Boolean))].sort();
   const mot = m => (m || '').split('').map(c => `<span class="pill" style="font-size:10.5px">${MOT_PDA[c] || c}</span>`).join(' ');
   const pb = esc(s.pb || ''), hayHL = s.mesesHL.length > 0;
   const celdaMes = (r, j, m) => {
@@ -1503,7 +1525,7 @@ function verClientesPlan(pid){
   const tendCell = r => !r.tend ? '–' : r.tend === 'Creció' ? '<span class="up">▲ Creció</span>' : r.tend === 'Cayó' ? '<span class="down">▼ Cayó</span>' : r.tend === 'Igual' ? '= Igual' : '<span class="muted">Sin venta</span>';
   const cols = [
     {lab: 'Cliente', l: true, w: 190, fn: r => (r.pp ? esc(r.pp.rs) : '<i>no está en la base</i>') + `<br><span class="muted" style="font-size:11px">${r.id}</span>`},
-    {lab: 'Supervisor', l: true, w: 118, fn: r => r.pp ? esc(r.pp.sup) : ''}, {lab: 'Promotor', l: true, w: 130, fn: r => r.pp ? esc(r.pp.ven) : ''},
+    {lab: 'Supervisor', l: true, w: 118, fn: r => r.pp ? esc(r.pp.sup) : ''}, {lab: 'Promotor<br>Localidad', l: true, w: 130, fn: r => r.pp ? esc(r.pp.ven) + `<br><span class="muted" style="font-size:11px">${esc(r.pp.loc || '')}</span>` : ''},
     {lab: 'Motivo', l: true, w: 95, fn: r => mot(r.mot)},
     {lab: 'SOM<br>' + pb, bl: true, fn: r => fP(r.som0)}, {lab: 'HL<br>compet.', fn: r => fHL1(r.comp0)},
     {lab: 'HL objetivo<br>censo ' + pb, fn: r => r.hlCenso == null ? '–' : r.hlCenso > 0 ? fHL1(r.hlCenso) : '<span class="no">no tenía</span>'},
@@ -1519,7 +1541,12 @@ function verClientesPlan(pid){
       {lab: 'Supervisor', l: true, fn: o => esc(o.k)}, {lab: 'Clientes', fn: o => fHL(o.n)},
       {lab: 'HL base (' + esc(s.baseLab || '') + ')', bl: true, fn: o => fHL1(o.hlBase)}, {lab: 'HL prom. vendido', fn: o => fHL1(o.hlProm)}, {lab: 'vs base', fn: o => fVar(o.hlProm, o.hlBase)},
       {lab: '▲ Crecieron', bl: true, fn: o => `<span class="up">${o.Creció}</span>`}, {lab: '= Igual', fn: o => o.Igual}, {lab: '▼ Cayeron', fn: o => `<span class="down">${o.Cayó}</span>`}, {lab: 'Sin venta', fn: o => o['Sin venta']},
-      {lab: 'Compraron', bl: true, fn: o => fHL(o.compraron)}], s.porSup, {nosort: true, compact: true})}` : '';
+      {lab: 'Compraron', bl: true, fn: o => fHL(o.compraron)}], s.porSup, {nosort: true, compact: true})}
+    <h3 style="font-size:14px;margin:14px 0 6px">Por localidad</h3>${table('tSegLoc', [
+      {lab: 'Localidad', l: true, fn: o => esc(o.k)}, {lab: 'Clientes', fn: o => fHL(o.n)},
+      {lab: 'HL base (' + esc(s.baseLab || '') + ')', bl: true, fn: o => fHL1(o.hlBase)}, {lab: 'HL prom. vendido', fn: o => fHL1(o.hlProm)}, {lab: 'vs base', fn: o => fVar(o.hlProm, o.hlBase)},
+      {lab: '▲ Crecieron', bl: true, fn: o => `<span class="up">${o.Creció}</span>`}, {lab: '= Igual', fn: o => o.Igual}, {lab: '▼ Cayeron', fn: o => `<span class="down">${o.Cayó}</span>`}, {lab: 'Sin venta', fn: o => o['Sin venta']},
+      {lab: 'Compraron', bl: true, fn: o => fHL(o.compraron)}], s.porLoc, {nosort: true, compact: true})}` : '';
   const tFoco = hayHL && s.foco.length ? `<h3 style="font-size:14px;margin:14px 0 6px">Lista de foco: más competencia y todavía no crecieron</h3>${table('tSegFoco', [
       {lab: 'Cliente', l: true, fn: r => esc(r.pp ? r.pp.rs : r.id) + ` <span class="muted" style="font-size:11px">${r.id}</span>`}, {lab: 'Supervisor', l: true, fn: r => r.pp ? esc(r.pp.sup) : ''}, {lab: 'Promotor', l: true, fn: r => r.pp ? esc(r.pp.ven) : ''},
       {lab: 'HL compet. ' + pb, bl: true, fn: r => `<b>${fHL1(r.comp0)}</b>`}, {lab: 'HL base', fn: r => fHL1(r.hlBase)}, {lab: 'Prom. vendido', fn: r => fHL1(r.hlProm)}, {lab: 'Tendencia', l: true, fn: tendCell}, {lab: 'Estado', l: true, fn: r => esc(r.e.e || 'Pendiente')}],
@@ -1531,10 +1558,12 @@ function verClientesPlan(pid){
     ${tSup}${tFoco}
     <h3 style="font-size:14px;margin:14px 0 6px">Todos los clientes del plan</h3>
     <div class="tools"><label class="muted" style="font-size:12px">Supervisor</label><select id="pdSup"><option value="">Todos</option>${supsP.map(x => `<option ${x === st.sup ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+    <label class="muted" style="font-size:12px">Localidad</label><select id="pdLoc"><option value="">Todas</option>${locsP.map(x => `<option ${x === st.loc ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
     <label class="muted" style="font-size:12px">Mostrar</label><select id="pdSolo">${[['', 'Todos'], ...(hayHL ? [['cayo', 'Los que no crecieron'], ['crecio', 'Los que crecieron']] : []), ['sinobj', 'Los que no lo tenían en el censo'], ['nocompro', 'Los que todavía no compraron'], ['compro', 'Los que compraron'], ['pend', 'Pendientes de trabajar']].map(([v, l]) => `<option value="${v}" ${v === st.solo ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <span class="muted" style="font-size:12px">${fHL(filas.length)} clientes</span></div>
     ${table('tSegPlan', cols, filas, {nosort: true, compact: true})}`;
   $('#pdSup').onchange = e => { st.sup = e.target.value; verClientesPlan(pid); };
+  $('#pdLoc').onchange = e => { st.loc = e.target.value; verClientesPlan(pid); };
   $('#pdSolo').onchange = e => { st.solo = e.target.value; verClientesPlan(pid); };
   $('#dlgB').querySelectorAll('[data-pe]').forEach(el => el.onchange = () => guardarEst(pid, el.dataset.pe, el.dataset.c, el.value));
   if (!$('#dlg').open) $('#dlg').showModal();
@@ -1717,6 +1746,7 @@ function rPerf(){
     {lab: 'Supervisor', l: true, fn: r => esc(P[r.i].sup), sv: r => P[r.i].sup},
     {lab: 'Promotor', l: true, fn: r => esc(P[r.i].ven), sv: r => P[r.i].ven},
     {lab: 'Subcanal', l: true, fn: r => esc(P[r.i].sub), sv: r => P[r.i].sub},
+    {lab: 'Localidad', l: true, fn: r => esc(P[r.i].loc || ''), sv: r => P[r.i].loc || ''},
     ...CIDS.map((c, j) => ({lab: (j === 0 ? 'HL ' : '') + c, bl: j === 0, fn: r => r.hl[c] ? nf1.format(r.hl[c]) : '–', sv: r => r.hl[c] || 0})),
     ...CIDS.map((c, j) => ({lab: (j === 0 ? 'SOM ' : '') + c, bl: j === 0, fn: r => fP(r.som[c]), sv: r => r.som[c] ?? -1})),
     {lab: 'Δ vs ' + CA, fn: r => fPP(r.dCA), sv: r => r.dCA ?? -9},
@@ -1725,6 +1755,7 @@ function rPerf(){
     {lab: 'HL comp. ' + ACT, bl: true, fn: r => fHL(r.comp), sv: r => r.comp},
     {lab: 'Tendencia', fn: r => `<span class="${EST_CLS[r.est]}">${r.est}</span>`, sv: r => r.est}];
   setTimeout(() => {
+    if (!$('#perfRef')) return;
     document.querySelectorAll('#perfEst button').forEach(b => b.onclick = () => { S.perfEst = S.perfEst === b.dataset.v ? '' : b.dataset.v; render(); });
     $('#perfRef').onchange = e => { S.perfRef = e.target.value; render(); };
     $('#perfUm').onchange = e => { S.perfUmbral = Math.max(0, +e.target.value || 0); render(); };
@@ -1774,6 +1805,7 @@ function rCli(){
     {lab: 'Promotor', l: true, fn: r => esc(P[r.i].ven), sv: r => P[r.i].ven},
     {lab: 'Canal', l: true, fn: r => esc(P[r.i].canal), sv: r => P[r.i].canal},
     {lab: 'Subcanal', l: true, fn: r => esc(P[r.i].sub), sv: r => P[r.i].sub},
+    {lab: 'Localidad', l: true, fn: r => esc(P[r.i].loc || ''), sv: r => P[r.i].loc || ''},
     {lab: 'HL mercado ' + ACT, bl: true, fn: r => fHL(r.tot), sv: r => r.tot},
     {lab: 'HL CMQ', fn: r => fHL(r.cmq), sv: r => r.cmq},
     {lab: 'HL competencia', fn: r => `<b>${fHL(r.comp)}</b>`, sv: r => r.comp},
@@ -1783,6 +1815,7 @@ function rCli(){
     {lab: 'Δ vs ' + CA, fn: r => fPP(sub(r.som, r.somCA)), sv: r => sub(r.som, r.somCA) ?? -9},
     {lab: 'PDA', fn: r => pda(r) ? '<span class="pill" style="background:var(--warnbg);color:var(--warnink)">Sí</span>' : '', sv: r => pda(r) ? 1 : 0}];
   setTimeout(() => {
+    if (!$('#cliQ')) return;
     $('#cliQ').oninput = e => { S.cliQ = e.target.value; clearTimeout(window._q); window._q = setTimeout(() => { render(); const el = $('#cliQ'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 250); };
     $('#pdaMin').onchange = e => { S.pdaMinComp = +e.target.value || 0; render(); };
     $('#pdaMax').onchange = e => { S.pdaMaxSom = (+e.target.value || 0) / 100; render(); };
